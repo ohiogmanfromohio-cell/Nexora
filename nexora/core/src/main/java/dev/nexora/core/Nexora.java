@@ -17,6 +17,31 @@ public final class Nexora {
         config = new ConfigManager(configDir, modules, prefs, log);
         lang = new Lang(prefs);
         config.loadAll();
+        // Settings that only make sense on some game versions are hidden elsewhere.
+        modules.get("crosshair").setting("indicator").visibleWhen(platform::hasAttackCooldown);
+    }
+
+    private float light = -1;
+    private long lightAt;
+
+    /** True while FPS Boost asks NEXORA's own effects to stop. */
+    public boolean effectsPaused() {
+        Module boost = modules.get("fps_boost");
+        return boost.enabled && boost.on("effects");
+    }
+
+    /**
+     * How strong the bloom should be right now: 1 in bright surroundings, falling to the
+     * "night strength" setting in the dark. Eased so it never jumps.
+     */
+    public float glowScale(long nowMs) {
+        float target = platform.ambient();
+        long elapsed = nowMs - lightAt;
+        if (light < 0 || elapsed < 0 || elapsed > 2000) light = target;
+        else light += (target - light) * (1 - (float) Math.exp(-elapsed / 300.0));
+        lightAt = nowMs;
+        float night = (float) modules.get("bloom").num("night");
+        return night + (1 - night) * Math.max(0, Math.min(1, (light - 0.2f) / 0.8f));
     }
 
     public void changed() { config.markDirty(System.currentTimeMillis()); }

@@ -5,7 +5,7 @@ plugins {
     id("dev.architectury.architectury-pack200") version "0.1.3"
 }
 
-version = "0.1.0"
+version = "0.2.0"
 group = "dev.nexora"
 base { archivesName.set("nexora-forge-1.8.9") }
 

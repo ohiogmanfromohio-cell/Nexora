@@ -54,12 +54,22 @@ public final class Modules {
         m = module("motion_trail", "Motion Trail", "A soft trail behind your character", Category.MOVEMENT);
         m.add(tint()); m.add(slider("size", "Size", 0.7, 0.3, 2, 0.1));
 
-        m = module("drift", "Drift", "Floating wireframe shapes and motes", Category.VISUALS);
-        m.add(new Setting.Choice("shape", "Shape", "Mixed", "Mixed", "Cubes", "Diamonds", "Motes"));
-        m.add(tint()); m.add(slider("amount", "Amount", 4, 1, 12, 1)); m.add(slider("radius", "Radius", 7, 3, 14, 1));
+        m = module("fps_boost", "FPS Boost (Potato Mode)", "Lowers video settings; restores them when off", Category.VISUALS);
+        m.add(slider("distance", "Render distance (max)", 6, 2, 12, 1));
+        m.add(new Setting.Toggle("particles", "Minimal particles", true));
+        m.add(new Setting.Toggle("graphics", "Fast graphics", true));
+        m.add(new Setting.Toggle("lighting", "Smooth lighting off", true));
+        m.add(new Setting.Toggle("shadows", "Entity shadows off", true));
+        m.add(new Setting.Toggle("clouds", "Clouds off", true));
+        m.add(new Setting.Toggle("effects", "Pause NEXORA effects", true));
 
-        m = module("bloom", "Bloom", "Soft screen-edge glow and HUD halo", Category.VISUALS);
+        m = module("drift", "Drift", "Wireframe shapes and motes floating in the world", Category.VISUALS);
+        m.add(new Setting.Choice("shape", "Shape", "Mixed", "Mixed", "Cubes", "Diamonds", "Motes"));
+        m.add(tint()); m.add(slider("amount", "Amount", 9, 1, 24, 1)); m.add(slider("radius", "Radius", 7, 3, 14, 1));
+
+        m = module("bloom", "Bloom", "Soft glow around the HUD, dimmed in the dark", Category.VISUALS);
         m.add(tint()); m.add(slider("intensity", "Intensity", 0.4, 0.1, 1, 0.05)); m.add(new Setting.Toggle("hud", "HUD halo", true));
+        m.add(slider("night", "Night strength", 0.25, 0, 1, 0.05)); m.add(new Setting.Toggle("edge", "Screen edge glow", false));
 
         m = module("glow", "Glow", "Cosmetic aura around your own character", Category.PLAYER);
         m.add(tint()); m.add(slider("density", "Density", 3, 1, 10, 1)); m.add(slider("radius", "Radius", 0.7, 0.4, 1.5, 0.1));
@@ -68,25 +78,33 @@ public final class Modules {
         m.add(new Setting.Choice("style", "Style", "Arc", "Arc", "Sparks")); m.add(tint());
         m.add(slider("size", "Size", 0.7, 0.3, 1.5, 0.1));
 
-        m = module("sky", "Sky", "Aurora overlay that appears as you look up", Category.WORLD);
+        m = module("sky", "Aurora Sky", "Aurora curtains up in the sky", Category.WORLD);
         m.add(new Setting.Choice("preset", "Preset", "Aurora", "Aurora", "Dusk", "Nebula", "Custom"));
         Setting.Choice preset = (Setting.Choice) m.setting("preset");
         m.add(tint()).visibleWhen(() -> preset.is("Custom"));
-        m.add(slider("intensity", "Intensity", 0.5, 0.1, 1, 0.05)); m.add(slider("speed", "Animation speed", 1, 0, 3, 0.1));
+        m.add(slider("intensity", "Intensity", 0.6, 0.1, 1, 0.05)); m.add(slider("speed", "Animation speed", 1, 0, 3, 0.1));
 
-        m = module("clouds", "Clouds", "Decorative particle clouds overhead", Category.WORLD);
-        m.add(new Setting.Choice("style", "Cloud style", "Puffy", "Puffy", "Streaks", "Layered"));
-        m.add(slider("coverage", "Coverage", 0.4, 0.1, 1, 0.05)); m.add(slider("height", "Height above you", 14, 6, 24, 1));
-        m.add(slider("wind", "Wind", 0.4, -2, 2, 0.1)); m.add(tint());
+        m = module("weather", "Weather", "Minecraft's own rain or snow, only for you", Category.WORLD);
+        m.add(new Setting.Choice("type", "Type", "Snow", "Rain", "Snow"));
+        m.add(slider("intensity", "Intensity", 0.8, 0.2, 1, 0.05)); m.add(slider("radius", "Radius", 8, 4, 10, 1));
 
-        m = module("sun_rays", "Sun Rays", "Decorative light beams overlay", Category.WORLD);
-        m.add(tint()); m.add(slider("intensity", "Intensity", 0.35, 0.1, 1, 0.05)); m.add(slider("direction", "Sun heading", -90, -180, 180, 5));
+        m = module("no_clouds", "Turn Off Clouds", "Hides Minecraft's clouds", Category.WORLD);
 
-        m = module("rain", "Rain", "Client-only cosmetic rain", Category.WORLD);
-        m.add(tint()); m.add(slider("density", "Density", 12, 2, 40, 1)); m.add(slider("radius", "Radius", 8, 3, 16, 1));
+        m = module("sun_rays", "Sun Rays", "Light beams fanning out from the sun", Category.WORLD);
+        m.add(new Setting.Tint("ray_color", "Color", 0xFFDF9E)); m.add(slider("intensity", "Intensity", 0.5, 0.1, 1, 0.05));
 
-        m = module("mist", "Mist", "Drifting haze along the lower screen", Category.WORLD);
-        m.add(tint()); m.add(slider("intensity", "Intensity", 0.3, 0.1, 0.8, 0.05)); m.add(slider("height", "Screen height", 0.35, 0.15, 0.7, 0.05));
+        m = module("mist", "Mist", "Low haze drifting around you", Category.WORLD);
+        m.add(new Setting.Tint("haze_color", "Color", 0xC4CEDC)); m.add(slider("intensity", "Intensity", 0.35, 0.1, 0.8, 0.05));
+        m.add(slider("blocks", "Height (blocks)", 3, 1, 8, 0.5));
+
+        m = module("crosshair", "Crosshair", "Replaces the vanilla crosshair with your own", Category.CROSSHAIR);
+        m.add(new Setting.Choice("style", "Style", "Gap", Crosshairs.names()));
+        for (int i = 1; i <= Crosshairs.CUSTOM_SLOTS; i++)
+            m.add(new Setting.Pixels("custom" + i, "Custom " + i, Crosshairs.SIZE));
+        m.add(new Setting.Tint("color", "Color", 0xFFFFFF));
+        m.add(slider("scale", "Pixel size", 2, 1, 6, 1)); m.add(slider("opacity", "Opacity", 1, 0.2, 1, 0.05));
+        m.add(new Setting.Toggle("outline", "Dark outline", true));
+        m.add(new Setting.Toggle("indicator", "Attack cooldown bar", true));
 
         element("fps", "FPS", "Frames per second", true, 0.01f, 0.02f);
         element("ping", "Ping", "Connection latency", true, 0.01f, 0.09f);

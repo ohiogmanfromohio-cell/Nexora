@@ -1,4 +1,4 @@
-Inter font, bundled as inter.otf. Copyright and license text as distributed with the font:
+Inter font, bundled as inter.ttf (outlines converted from CFF to TrueType). Copyright and license text as distributed with the font:
 
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: fonts-inter

@@ -42,8 +42,9 @@ public final class HudRenderer {
             float x = Math.max(0, sw - w) * e.fx, y = Math.max(0, sh - h) * e.fy;
             e.lastX = x; e.lastY = y; e.lastW = w; e.lastH = h;
             float a = e.opacity.f();
-            if (bloom.enabled && bloom.on("hud") && e.background.value)
-                c.shadow(x, y, w, h, 6 * s, bloom.color("color", accent) & 0xFFFFFF, (float) bloom.num("intensity") * 2);
+            if (bloom.enabled && bloom.on("hud") && e.background.value && !nx.effectsPaused())
+                c.halo(x, y, w, h, 5 * s, bloom.color("color", accent) & 0xFFFFFF,
+                        (float) bloom.num("intensity") * 2 * nx.glowScale(nowMs));
             draw(c, e, x, y, w, h, s, a, e.tint.resolve(accent), nowMs);
         }
     }

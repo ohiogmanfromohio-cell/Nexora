@@ -1,10 +1,14 @@
 package dev.nexora.fabric;
 
 import dev.nexora.core.Nexora;
+import dev.nexora.core.VideoOverrides;
 import dev.nexora.core.fx.EliminationTracker;
 import dev.nexora.core.fx.ParticleSink;
 import dev.nexora.core.fx.ScreenEffects;
+import dev.nexora.core.fx.WeatherSuppressor;
 import dev.nexora.core.fx.WorldEffects;
+import dev.nexora.core.fx.WorldScene;
+import dev.nexora.core.gui.CrosshairArt;
 import dev.nexora.core.gui.NexoraScreen;
 import dev.nexora.core.hud.HudEditor;
 import dev.nexora.core.hud.HudRenderer;
@@ -13,6 +17,9 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
+import net.minecraft.client.world.ClientWorld;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
@@ -35,6 +42,11 @@ public final class NexoraClient implements ClientModInitializer {
     private HudRenderer hud;
     private ScreenEffects screenFx;
     private WorldEffects worldFx;
+    private WorldScene scene;
+    private McWorld worldDraw;
+    private CrosshairArt crosshair;
+    private VideoOverrides video;
+    private final WeatherSuppressor weather = new WeatherSuppressor();
     private NexoraScreen mainUi;
     private HudEditor editorUi;
     private NexoraMcScreen mainScreen, editorScreen;
@@ -49,6 +61,14 @@ public final class NexoraClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> { if (nx != null) nx.config.flush(); });
         HudElementRegistry.addLast(Identifier.of("nexora", "hud"), (context, tickCounter) -> renderHud(context));
+        WorldRenderEvents.END_MAIN.register(context -> {
+            if (nx != null) worldDraw.render(scene, context, ticks);
+        });
+        // The vanilla crosshair is only skipped while a custom one is being drawn in its place.
+        HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, vanilla -> (context, tickCounter) -> {
+            if (ownCrosshair()) drawCrosshair(context);
+            else vanilla.render(context, tickCounter);
+        });
         AttackEntityCallback.EVENT.register((player, w, hand, entity, hitResult) -> {
             MinecraftClient mc = MinecraftClient.getInstance();
             if (nx != null && w.isClient() && player == mc.player && !player.isSpectator()) onAttack(entity);
@@ -62,6 +82,10 @@ public final class NexoraClient implements ClientModInitializer {
         hud = new HudRenderer(nx);
         screenFx = new ScreenEffects(nx);
         worldFx = new WorldEffects(nx);
+        scene = new WorldScene(nx, worldFx);
+        worldDraw = new McWorld();
+        crosshair = new CrosshairArt(nx);
+        video = new VideoOverrides(nx, new McVideo(), FabricLoader.getInstance().getConfigDir().resolve("nexora"), LOG::warn);
         mainUi = new NexoraScreen(nx, hud, this::openEditor);
         editorUi = new HudEditor(nx, hud, () -> mc.setScreen(null));
         mainScreen = new NexoraMcScreen("NEXORA", nx, canvas, mainUi) {
@@ -131,9 +155,12 @@ public final class NexoraClient implements ClientModInitializer {
         nx.config.autosave(now);
         if (ticks % 1200 == 0) nx.config.save(); // keeps play statistics current
 
-        if (mc.world != world) { world = mc.world; eliminations.clear(); worldFx.clear(); }
+        video.tick();
+
+        if (mc.world != world) { world = mc.world; eliminations.clear(); worldFx.clear(); weather.forget(); }
         var p = mc.player;
         if (mc.world == null || p == null || mc.isPaused()) return;
+        weather.tick(nx.modules.get("weather").enabled && !nx.effectsPaused(), rain(mc.world));
 
         for (int id : eliminations.watched(ticks)) {
             if (mc.world.getEntityById(id) instanceof LivingEntity e && eliminations.confirm(id, e.isDead(), ticks))
@@ -151,6 +178,31 @@ public final class NexoraClient implements ClientModInitializer {
         if (!p.isSpectator() && !p.isInvisible()) worldFx.tick(self, PARTICLES);
     }
 
+    private static WeatherSuppressor.Rain rain(ClientWorld level) {
+        return new WeatherSuppressor.Rain() {
+            public float get() { return level.getRainGradient(1); }
+            public void set(float strength) { level.setRainGradient(strength); }
+        };
+    }
+
+    private boolean ownCrosshair() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return nx != null && mc.player != null && !mc.player.isSpectator() && mc.options.getPerspective().isFirstPerson()
+                && !mc.getDebugHud().shouldShowDebugHud() && crosshair.replacesVanilla();
+    }
+
+    private void drawCrosshair(DrawContext context) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.currentScreen == mainScreen || mc.currentScreen == editorScreen) return;
+        float k = baseUnit();
+        canvas.begin(context, k);
+        try {
+            crosshair.render(canvas, mc.getWindow().getFramebufferWidth() / k, mc.getWindow().getFramebufferHeight() / k);
+        } finally {
+            canvas.end();
+        }
+    }
+
     private void renderHud(DrawContext context) {
         long nano = System.nanoTime();
         float dt = (nano - lastHudFrame) / 1e9f;
@@ -163,7 +215,7 @@ public final class NexoraClient implements ClientModInitializer {
         long now = System.currentTimeMillis();
         canvas.begin(context, k);
         try {
-            screenFx.render(canvas, w, h, dt, now);
+            screenFx.render(canvas, w, h, now);
             if (mc.currentScreen != mainScreen) hud.render(canvas, w, h, dt, now);
         } finally {
             canvas.end();

@@ -1,13 +1,16 @@
 package dev.nexora.forge;
 
 import dev.nexora.core.Platform;
+import dev.nexora.core.fx.SkyMath;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.ISound;
 import net.minecraft.client.audio.PositionedSound;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.network.NetworkPlayerInfo;
 import net.minecraft.client.settings.GameSettings;
+import net.minecraft.util.BlockPos;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.EnumSkyBlock;
 import org.lwjgl.input.Mouse;
 
 /** Read-only view of the game. Nothing here changes gameplay or sends packets. */
@@ -62,6 +65,16 @@ final class McPlatform implements Platform {
             default: return false;
         }
     }
+
+    @Override public float ambient() {
+        if (!inWorld()) return 1;
+        BlockPos pos = new BlockPos(mc.thePlayer.posX, mc.thePlayer.posY + mc.thePlayer.getEyeHeight(), mc.thePlayer.posZ);
+        return SkyMath.ambient(mc.theWorld.getLightFor(EnumSkyBlock.SKY, pos), mc.theWorld.getLightFor(EnumSkyBlock.BLOCK, pos),
+                mc.theWorld.getWorldTime());
+    }
+
+    @Override public boolean hasAttackCooldown() { return false; }
+    @Override public float attackCooldown() { return -1; }
 
     @Override public boolean isOnline(String name) {
         if (mc.getNetHandler() == null) return false;

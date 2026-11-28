@@ -70,11 +70,46 @@ public abstract class Setting {
         public void reset() { value = def; }
     }
 
+    /** A small square drawing, such as a hand-made crosshair. Edited on its own page. */
+    public static final class Pixels extends Setting {
+        public final int size;
+        private final boolean[] on;
+        public Pixels(String id, String name, int size) {
+            super(id, name);
+            this.size = size; this.on = new boolean[size * size];
+            visibleWhen(() -> false);
+        }
+        public boolean get(int x, int y) { return x >= 0 && y >= 0 && x < size && y < size && on[y * size + x]; }
+        public void set(int x, int y, boolean v) { if (x >= 0 && y >= 0 && x < size && y < size) on[y * size + x] = v; }
+        public boolean isEmpty() { for (boolean b : on) if (b) return false; return true; }
+        public void copyFrom(Pixels other) { System.arraycopy(other.on, 0, on, 0, Math.min(on.length, other.on.length)); }
+        public JsonElement save() {
+            StringBuilder b = new StringBuilder();
+            for (boolean v : on) b.append(v ? '1' : '0');
+            return new JsonPrimitive(b.toString());
+        }
+        public void load(JsonElement e) {
+            JsonPrimitive p = primitive(e);
+            if (p == null || !p.isString() || !p.getAsString().matches("[01]{" + on.length + "}")) return;
+            String s = p.getAsString();
+            for (int i = 0; i < on.length; i++) on[i] = s.charAt(i) == '1';
+        }
+        public void reset() { Arrays.fill(on, false); }
+    }
+
     /** RGB colour that either follows the theme accent or uses a custom value. */
     public static final class Tint extends Setting {
         public boolean followTheme = true;
         public int rgb = 0xFFFFFF;
-        public Tint(String id, String name) { super(id, name); }
+        private final boolean defFollow;
+        private final int defRgb;
+        public Tint(String id, String name) { super(id, name); defFollow = true; defRgb = 0xFFFFFF; }
+        /** A colour that starts as the given custom value instead of following the theme. */
+        public Tint(String id, String name, int rgb) {
+            super(id, name);
+            defFollow = false; defRgb = rgb;
+            reset();
+        }
         public int resolve(int accent) { return followTheme ? accent : (0xFF000000 | rgb); }
         public JsonElement save() { return new JsonPrimitive(followTheme ? "theme" : String.format("#%06X", rgb)); }
         public void load(JsonElement e) {
@@ -84,7 +119,7 @@ public abstract class Setting {
             if (s.equals("theme")) followTheme = true;
             else if (s.matches("#[0-9a-fA-F]{6}")) { followTheme = false; rgb = Integer.parseInt(s.substring(1), 16); }
         }
-        public void reset() { followTheme = true; rgb = 0xFFFFFF; }
+        public void reset() { followTheme = defFollow; rgb = defRgb; }
     }
 
     /** GLFW key code; -1 means unbound. */

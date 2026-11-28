@@ -18,5 +18,9 @@ public class FakePlatform implements Platform {
     public boolean isOnline(String n) { return n.equals("Alex"); }
     public void clickSound(float v) { clicks++; }
     public boolean supportsBlur() { return true; }
+    public float light = 1;
+    public float ambient() { return light; }
+    public boolean hasAttackCooldown() { return true; }
+    public float attackCooldown() { return -1; }
     public void copy(String t) { copied = t; }
 }

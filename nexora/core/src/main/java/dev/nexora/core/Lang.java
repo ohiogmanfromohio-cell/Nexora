@@ -39,6 +39,11 @@ public final class Lang {
         put("Outer skin layer", "Capa exterior", "Внешний слой"); put("Copy username", "Copiar nombre", "Копировать имя");
         put("Done", "Listo", "Готово"); put("Reset position", "Restablecer posición", "Сбросить позицию");
         put("Elements", "Elementos", "Элементы");
+        put("Crosshair", "Mira", "Прицел"); put("Use my crosshair", "Usar mi mira", "Использовать мой прицел");
+        put("Draw your crosshair", "Dibuja tu mira", "Нарисуйте прицел"); put("Preview", "Vista previa", "Просмотр");
+        put("Mirror drawing", "Dibujo simétrico", "Симметрия"); put("Clear drawing", "Borrar dibujo", "Очистить");
+        put("Copy this into your own slot to edit it:", "Cópiala a tu ranura para editarla:", "Скопируйте в свой слот для правки:");
+        put("Slot", "Ranura", "Слот"); put("Replace?", "¿Reemplazar?", "Заменить?");
     }
 
     private void put(String en, String es, String ru) { table.put(en, new String[]{es, ru}); }

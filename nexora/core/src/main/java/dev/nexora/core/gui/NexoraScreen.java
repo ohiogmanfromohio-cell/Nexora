@@ -5,15 +5,19 @@ import dev.nexora.core.Module;
 import dev.nexora.core.hud.HudRenderer;
 import java.util.*;
 
-/** The main NEXORA window: sidebar, search, and ten pages. */
+/** The main NEXORA window: sidebar, search, and eleven pages. */
 public final class NexoraScreen extends Widgets {
     public enum Page {
         HOME("Home", null), COMBAT("Combat", Category.COMBAT), MOVEMENT("Movement", Category.MOVEMENT),
         VISUALS("Visuals", Category.VISUALS), PLAYER("Player", Category.PLAYER), WORLD("World", Category.WORLD),
-        HUD("HUD", Category.HUD), SKIN("Skin", null), FRIENDS("Friends", null), SETTINGS("Settings", null);
+        HUD("HUD", Category.HUD), CROSSHAIR("Crosshair", Category.CROSSHAIR, 10), SKIN("Skin", null, 7),
+        FRIENDS("Friends", null, 8), SETTINGS("Settings", null, 9);
         final String title;
         final Category category;
-        Page(String t, Category c) { title = t; category = c; }
+        private final int iconIndex;
+        Page(String t, Category c) { this(t, c, -1); }
+        Page(String t, Category c, int icon) { title = t; category = c; iconIndex = icon; }
+        int icon() { return iconIndex < 0 ? ordinal() : iconIndex; }
     }
 
     private final HudRenderer preview;
@@ -114,6 +118,7 @@ public final class NexoraScreen extends Widgets {
         switch (page) {
             case HOME: end = home(cx, cy, cw); break;
             case HUD: end = hudPage(cx, cy, cw); break;
+            case CROSSHAIR: end = crosshairPage(cx, cy, cw); break;
             case SKIN: end = skinPage(cx, cy, cw); break;
             case FRIENDS: end = friendsPage(cx, cy, cw); break;
             case SETTINGS: end = settingsPage(cx, cy, cw); break;
@@ -165,7 +170,7 @@ public final class NexoraScreen extends Widgets {
             boolean sel = p == page, hov = hover(x + 7, ry, w - 12, rowH);
             if (hov && !sel) c.round(x + 7, ry + 1, w - 12, rowH - 2, 6, 0x10FFFFFF);
             int col = sel ? TEXT : hov ? 0xFFC6CAD9 : MUTED;
-            Icons.draw(c, p.ordinal(), x + 15, ry + rowH / 2 - 5, 10, sel ? accent : col);
+            Icons.draw(c, p.icon(), x + 15, ry + rowH / 2 - 5, 10, sel ? accent : col);
             if (!compact) c.text(t(p.title), x + 33, ry + rowH / 2 - 4, 8.5f, col);
             hit(x + 7, ry, w - 12, rowH, () -> go(p));
         }
@@ -273,6 +278,146 @@ public final class NexoraScreen extends Widgets {
     private float hudPage(float x, float y, float w) {
         button(x, y, buttonWidth(t("Edit HUD")), t("Edit HUD"), true, openEditor);
         return moduleGrid(nx.modules.in(Category.HUD), x, y + 26, w, y - 22);
+    }
+
+    // ---------------------------------------------------------------- crosshair
+
+    private boolean mirror = true;
+    private boolean paintValue;
+    private int lastCellX = -1, lastCellY = -1;
+
+    private float crosshairPage(float x, float y, float w) {
+        reveal = null;
+        Module m = nx.modules.get("crosshair");
+        card(x, y, w, 34);
+        c.text(c.fit(t("Use my crosshair"), 9.5f, w - 50), x + 10, y + 7, 9.5f, TEXT);
+        c.text(c.fit(m.description, 7.2f, w - 50), x + 10, y + 21, 7.2f, MUTED);
+        toggle("crosshair", x + w - 32, y + 11, m.enabled, () -> m.enabled = !m.enabled);
+        y += 42;
+
+        // The drawing grid sits on the left so it is visible without scrolling.
+        boolean two = w >= 360;
+        float editorW = two ? Math.min(210, w * 0.42f) : w;
+        float left = editor(m, x, y, editorW);
+        float rx = two ? x + editorW + 8 : x, rw = two ? w - editorW - 8 : w;
+        float picked = gallery(m, rx, two ? y : left + 8, rw);
+        float right = crosshairOptions(m, rx, picked + 8, rw);
+        return Math.max(left, right);
+    }
+
+    private float gallery(Module m, float x, float y, float w) {
+        String[] names = Crosshairs.names();
+        int cols = Math.max(3, (int) ((w - 12) / 48));
+        float tw = (w - 12) / cols, th = 44;
+        float h = 12 + (names.length + cols - 1) / cols * th;
+        card(x, y, w, h);
+        Setting.Choice style = (Setting.Choice) m.setting("style");
+        for (int i = 0; i < names.length; i++) {
+            String name = names[i];
+            float bx = x + 6 + (i % cols) * tw, by = y + 6 + (i / cols) * th;
+            boolean sel = style.is(name);
+            c.round(bx + 2, by + 2, tw - 4, th - 4, 6, sel ? Canvas.alpha(accent, 0.25f) : hover(bx, by, tw, th) ? surf[3] : 0xFF0C0E14);
+            if (sel) c.outline(bx + 2, by + 2, tw - 4, th - 4, 6, accent);
+            Setting.Pixels p = Crosshairs.pixels(m, name);
+            if (p.isEmpty()) c.textCentered("+", bx + tw / 2, by + 8, 14, FAINT);
+            else CrosshairArt.draw(c, p, bx + tw / 2, by + 17, 1.6f, 0xFFFFFFFF, 1, false);
+            c.textCentered(c.fit(name, 5.8f, tw - 7), bx + tw / 2, by + 32, 5.8f, sel ? TEXT : MUTED);
+            hit(bx + 2, by + 2, tw - 4, th - 4, () -> { style.value = name; nx.changed(); });
+        }
+        return y + h;
+    }
+
+    private float editor(Module m, float x, float y, float w) {
+        String name = m.pick("style");
+        int slot = Crosshairs.slot(name);
+        Setting.Pixels p = Crosshairs.pixels(m, name);
+        int n = Crosshairs.SIZE;
+        float cell = (float) Math.floor(Math.min(w - 20, 165) / n / c.px) * c.px;
+        float grid = cell * n, gx = x + (w - grid) / 2, gy = y + 26;
+        float h = grid + 80;
+        card(x, y, w, h);
+        c.text(c.fit(slot > 0 ? t("Draw your crosshair") : name, 9.5f, w - 20), x + 10, y + 10, 9.5f, TEXT);
+        c.rect(gx, gy, grid, grid, 0xFF090B10);
+        for (int cy = 0; cy < n; cy++) for (int cx = 0; cx < n; cx++) {
+            float px = gx + cx * cell, py = gy + cy * cell;
+            boolean centre = cx == n / 2 || cy == n / 2;
+            int empty = centre ? 0xFF1C2130 : 0xFF141824;
+            c.rect(px + c.px, py + c.px, cell - 2 * c.px, cell - 2 * c.px, p.get(cx, cy) ? 0xFFF4F5FA : empty);
+        }
+        float by = gy + grid + 8;
+        if (slot > 0) {
+            dragArea(gx, gy, grid, grid, "xhair-grid", (px, py, btn) -> paint(p,
+                    Math.max(0, Math.min(n - 1, (int) ((px - gx) / cell))),
+                    Math.max(0, Math.min(n - 1, (int) ((py - gy) / cell))), btn));
+            c.text(t("Mirror drawing"), x + 10, by + 5, 8, MUTED);
+            toggle("mirror", x + w - 32, by + 3, mirror, () -> mirror = !mirror);
+            boolean sure = confirm.equals("clear:" + name);
+            button(x + 10, by + 24, w - 20, t(sure ? "Confirm?" : "Clear drawing"), false, () -> {
+                if (sure) { p.reset(); confirm = ""; nx.changed(); } else confirm = "clear:" + name;
+            });
+        } else {
+            c.text(c.fit(t("Copy this into your own slot to edit it:"), 7.2f, w - 20), x + 10, by + 4, 7.2f, MUTED);
+            float third = (w - 28) / 3;
+            for (int i = 1; i <= Crosshairs.CUSTOM_SLOTS; i++) {
+                Setting.Pixels target = (Setting.Pixels) m.setting("custom" + i);
+                String key = "copy:" + i;
+                boolean sure = confirm.equals(key);
+                int index = i;
+                button(x + 10 + (i - 1) * (third + 4), by + 20, third, sure ? t("Replace?") : t("Slot") + " " + i, false, () -> {
+                    if (!sure && !target.isEmpty()) { confirm = key; return; }
+                    target.copyFrom(p);
+                    ((Setting.Choice) m.setting("style")).value = "Custom " + index;
+                    confirm = "";
+                    nx.changed();
+                });
+            }
+        }
+        return y + h;
+    }
+
+    /** Left button draws (or erases if the first cell was filled); right button erases. */
+    private void paint(Setting.Pixels p, int x, int y, int button) {
+        if (button >= 0) {
+            paintValue = button == 0 && !p.get(x, y);
+            lastCellX = x; lastCellY = y;
+        }
+        // Fill the cells between mouse samples so quick strokes have no holes.
+        int steps = Math.max(1, Math.max(Math.abs(x - lastCellX), Math.abs(y - lastCellY)));
+        for (int i = 0; i <= steps; i++) {
+            int px = Math.round(lastCellX + (x - lastCellX) * i / (float) steps);
+            int py = Math.round(lastCellY + (y - lastCellY) * i / (float) steps);
+            int far = p.size - 1;
+            p.set(px, py, paintValue);
+            if (mirror) {
+                p.set(far - px, py, paintValue);
+                p.set(px, far - py, paintValue);
+                p.set(far - px, far - py, paintValue);
+            }
+        }
+        lastCellX = x; lastCellY = y;
+        nx.changed();
+    }
+
+    private float crosshairOptions(Module m, float x, float y, float w) {
+        float h = measured.getOrDefault("xhair", 220f);
+        card(x, y, w, h);
+        c.text(t("Preview"), x + 10, y + 10, 9.5f, TEXT);
+        Setting.Pixels p = Crosshairs.pixels(m, m.pick("style"));
+        int[] backdrops = {0xFF0B0D14, 0xFF86ADE0, 0xFF5E7A3C};
+        float pw = (w - 28) / 3;
+        for (int i = 0; i < 3; i++) {
+            float px = x + 10 + i * (pw + 4);
+            c.round(px, y + 26, pw, 46, 6, backdrops[i]);
+            // Shown at true in-game size.
+            CrosshairArt.draw(c, p, px + pw / 2, y + 49, (float) m.num("scale") * c.px,
+                    m.color("color", accent), (float) m.num("opacity"), m.on("outline"));
+        }
+        float sy = y + 82;
+        for (Setting s : m.settings)
+            if (s.isVisible() && !s.id.equals("style")) sy += settingRow(m.id, s, x + 10, sy, w - 20) + 3;
+        sy += settingRow(m.id, m.bind, x + 10, sy, w - 20) + 3;
+        measured.put("xhair", sy - y + 6);
+        return y + sy - y + 6;
     }
 
     // ---------------------------------------------------------------- home

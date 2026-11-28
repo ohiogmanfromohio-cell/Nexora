@@ -1,10 +1,14 @@
 package dev.nexora.fabric;
 
 import dev.nexora.core.Platform;
+import dev.nexora.core.fx.SkyMath;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.PlayerListEntry;
+import net.minecraft.client.option.AttackIndicator;
 import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.LightType;
 import org.lwjgl.glfw.GLFW;
 
 /** Read-only view of the game. Nothing here changes gameplay or sends packets. */
@@ -53,6 +57,24 @@ final class McPlatform implements Platform {
             case ATTACK_BUTTON -> input.mouseHeld(GLFW.GLFW_MOUSE_BUTTON_LEFT);
             case USE_BUTTON -> input.mouseHeld(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
         };
+    }
+
+    public float ambient() { return ambientAtPlayer(); }
+
+    static float ambientAtPlayer() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.world == null || mc.player == null) return 1;
+        BlockPos pos = BlockPos.ofFloored(mc.player.getX(), mc.player.getEyeY(), mc.player.getZ());
+        return SkyMath.ambient(mc.world.getLightLevel(LightType.SKY, pos), mc.world.getLightLevel(LightType.BLOCK, pos),
+                mc.world.getTimeOfDay());
+    }
+
+    public boolean hasAttackCooldown() { return true; }
+
+    public float attackCooldown() {
+        if (mc.player == null || mc.options.getAttackIndicator().getValue() != AttackIndicator.CROSSHAIR) return -1;
+        float charge = mc.player.getAttackCooldownProgress(0);
+        return charge < 1 ? charge : -1;
     }
 
     public boolean isOnline(String name) {

@@ -21,7 +21,7 @@ public class Java2DCanvas extends Canvas {
         px = 1 / scale;
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-        font = Font.createFont(Font.TRUETYPE_FONT, new java.io.File("platforms/fabric-1.21.11/src/main/resources/assets/nexora/font/inter.otf"));
+        font = Font.createFont(Font.TRUETYPE_FONT, new java.io.File("platforms/fabric-1.21.11/src/main/resources/assets/nexora/font/inter.ttf"));
     }
     private void color(int c) { g.setColor(new Color(c, true)); }
     public void rect(float x, float y, float w, float h, int c) {

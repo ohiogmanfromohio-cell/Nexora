@@ -1,7 +1,6 @@
 import dev.nexora.core.*;
 import dev.nexora.core.gui.*;
 import dev.nexora.core.hud.*;
-import dev.nexora.core.fx.ScreenEffects;
 import java.awt.*;
 import java.io.File;
 import java.nio.file.*;
@@ -25,14 +24,14 @@ public class Preview {
         var nx = new Nexora(fake, Files.createTempDirectory("nx"), s -> { });
         var hud = new HudRenderer(nx);
         var ui = new NexoraScreen(nx, hud, () -> { });
-        for (String id : new String[]{"jump_circles", "drift", "hit_effects", "clouds"}) nx.modules.get(id).enabled = true;
+        for (String id : new String[]{"jump_circles", "drift", "hit_effects", "weather"}) nx.modules.get(id).enabled = true;
         nx.config.addFriend("Alex"); nx.config.addFriend("Notch");
         nx.config.stats.tick(0, java.time.LocalDate.now());
         for (int t = 1; t <= 400; t++) nx.config.stats.tick(t * 5000L, java.time.LocalDate.now());
 
         for (var page : NexoraScreen.Page.values()) {
             ui.go(page);
-            if (page == NexoraScreen.Page.WORLD) ui.reveal(nx.modules.get("clouds"));
+            if (page == NexoraScreen.Page.WORLD) ui.reveal(nx.modules.get("weather"));
             if (page == NexoraScreen.Page.MOVEMENT) ui.reveal(nx.modules.get("jump_circles"));
             Java2DCanvas c = null;
             for (int f = 0; f < 90; f++) {
@@ -60,10 +59,23 @@ public class Preview {
         ed.mouseDown(k.lastX + 5, k.lastY + 5, 0); ed.mouseUp();
         for (int i = 0; i < 20; i++) ed.render(c = fresh(), W, H, 0, 0, 0.05f, now);
         save(c, "hud-editor");
-        nx.modules.get("sky").enabled = true; nx.modules.get("mist").enabled = true;
-        var fx = new ScreenEffects(nx);
-        c = fresh(); fx.render(c, W, H, 0.05f, now); hud.render(c, W, H, 1f, now);
-        save(c, "screen-effects");
+        nx.modules.get("bloom").enabled = true;
+        for (float light : new float[]{1f, 0.2f}) {
+            fake.light = light;
+            c = new Java2DCanvas(W, H, 2);
+            if (light < 1) c.rect(0, 0, W, H, 0xFF0A0D16); else backdrop(c);
+            hud.render(c, W, H, 1f, now += 10_000);
+            save(c, light < 1 ? "bloom-night" : "bloom-day");
+        }
+        fake.light = 1;
+        nx.modules.get("crosshair").enabled = true;
+        ui.go(NexoraScreen.Page.CROSSHAIR);
+        ((Setting.Choice) nx.modules.get("crosshair").setting("style")).value = "Custom 1";
+        var mine = (Setting.Pixels) nx.modules.get("crosshair").setting("custom1");
+        mine.copyFrom(Crosshairs.preset("Brackets"));
+        for (int f = 0; f < 90; f++) { c = fresh(); ui.render(c, W, H, -1, -1, 0.2f); }
+        save(c, "gui-crosshair-custom");
+        WorldPreview.run(nx, fake);
     }
 
     static Java2DCanvas fresh() throws Exception { var c = new Java2DCanvas(W, H, 2); backdrop(c); return c; }

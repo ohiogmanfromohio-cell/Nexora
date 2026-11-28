@@ -2,10 +2,14 @@ package dev.nexora.forge;
 
 import dev.nexora.core.LegacyKeys;
 import dev.nexora.core.Nexora;
+import dev.nexora.core.VideoOverrides;
 import dev.nexora.core.fx.EliminationTracker;
 import dev.nexora.core.fx.ParticleSink;
 import dev.nexora.core.fx.ScreenEffects;
+import dev.nexora.core.fx.WeatherSuppressor;
 import dev.nexora.core.fx.WorldEffects;
+import dev.nexora.core.fx.WorldScene;
+import dev.nexora.core.gui.CrosshairArt;
 import dev.nexora.core.gui.NexoraScreen;
 import dev.nexora.core.hud.HudEditor;
 import dev.nexora.core.hud.HudRenderer;
@@ -16,12 +20,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.particle.EntityReddustFX;
+import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemSword;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
+import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -33,8 +39,11 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.input.Keyboard;
 
-/** Forge 1.8.9 entry point: wires events to the shared core. Events are observed, never cancelled. */
-@Mod(modid = "nexora", name = "NEXORA", version = "0.1.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
+/**
+ * Forge 1.8.9 entry point: wires events to the shared core. The only event ever cancelled is the
+ * drawing of the vanilla crosshair, while a custom one replaces it.
+ */
+@Mod(modid = "nexora", name = "NEXORA", version = "0.2.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class NexoraForge {
     private static final Logger LOG = LogManager.getLogger("NEXORA");
 
@@ -49,6 +58,11 @@ public final class NexoraForge {
     private HudRenderer hud;
     private ScreenEffects screenFx;
     private WorldEffects worldFx;
+    private WorldScene scene;
+    private McWorld worldDraw;
+    private CrosshairArt crosshair;
+    private VideoOverrides video;
+    private final WeatherSuppressor weather = new WeatherSuppressor();
     private NexoraScreen mainUi;
     private HudEditor editorUi;
     private NexoraGui mainGui, editorGui;
@@ -77,6 +91,12 @@ public final class NexoraForge {
         hud = new HudRenderer(nx);
         screenFx = new ScreenEffects(nx);
         worldFx = new WorldEffects(nx);
+        scene = new WorldScene(nx, worldFx);
+        worldDraw = new McWorld();
+        crosshair = new CrosshairArt(nx);
+        video = new VideoOverrides(nx, new McVideo(), new File(mc.mcDataDir, "config/nexora").toPath(), new Consumer<String>() {
+            @Override public void accept(String message) { LOG.warn(message); }
+        });
         mainUi = new NexoraScreen(nx, hud, new Runnable() {
             @Override public void run() { mc.displayGuiScreen(editorGui); }
         });
@@ -150,13 +170,17 @@ public final class NexoraForge {
         nx.config.autosave(System.currentTimeMillis());
         if (ticks % 1200 == 0) nx.config.save();
 
+        video.tick();
+
         if (mc.theWorld != world) {
+            weather.forget();
             world = mc.theWorld;
             eliminations.clear();
             worldFx.clear();
         }
         EntityPlayerSP p = mc.thePlayer;
         if (mc.theWorld == null || p == null || mc.isGamePaused()) return;
+        weather.tick(nx.modules.get("weather").enabled && !nx.effectsPaused(), rain(mc.theWorld));
 
         for (int id : eliminations.watched(ticks)) {
             Entity e = mc.theWorld.getEntityByID(id);
@@ -177,6 +201,28 @@ public final class NexoraForge {
         if (!p.isSpectator() && !p.isInvisible()) worldFx.tick(self, particles);
     }
 
+    private static WeatherSuppressor.Rain rain(final WorldClient level) {
+        return new WeatherSuppressor.Rain() {
+            @Override public float get() { return level.getRainStrength(1f); }
+            @Override public void set(float strength) { level.setRainStrength(strength); }
+        };
+    }
+
+    @SubscribeEvent
+    public void onWorldRender(RenderWorldLastEvent event) {
+        worldDraw.render(scene, event.partialTicks, ticks);
+    }
+
+    private boolean ownCrosshair() {
+        return mc.thePlayer != null && !mc.thePlayer.isSpectator() && mc.gameSettings.thirdPersonView == 0
+                && !mc.gameSettings.showDebugInfo && crosshair.replacesVanilla();
+    }
+
+    @SubscribeEvent
+    public void onCrosshair(RenderGameOverlayEvent.Pre event) {
+        if (event.type == RenderGameOverlayEvent.ElementType.CROSSHAIRS && ownCrosshair()) event.setCanceled(true);
+    }
+
     @SubscribeEvent
     public void onOverlay(RenderGameOverlayEvent.Post event) {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL) return;
@@ -189,7 +235,8 @@ public final class NexoraForge {
         long now = System.currentTimeMillis();
         canvas.begin(k);
         try {
-            screenFx.render(canvas, w, h, dt, now);
+            screenFx.render(canvas, w, h, now);
+            if (mc.currentScreen != mainGui && ownCrosshair()) crosshair.render(canvas, w, h);
             if (mc.currentScreen != mainGui) hud.render(canvas, w, h, dt, now);
         } finally {
             canvas.end();

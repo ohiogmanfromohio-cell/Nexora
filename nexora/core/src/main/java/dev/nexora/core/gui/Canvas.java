@@ -87,6 +87,14 @@ public abstract class Canvas {
         }
     }
 
+    /** A tight, even glow around a panel. */
+    public void halo(float x, float y, float w, float h, float r, int rgb, float strength) {
+        for (int i = 4; i >= 1; i--) {
+            float g = i * 1.4f;
+            round(x - g, y - g, w + 2 * g, h + 2 * g, r + g, alpha(0xFF000000 | rgb, strength * (5 - i) / 48f));
+        }
+    }
+
     public void line(float x1, float y1, float x2, float y2, float t, int argb) {
         if (Math.abs(y1 - y2) < .01f) { rect(Math.min(x1, x2) - t / 2, y1 - t / 2, Math.abs(x2 - x1) + t, t, argb); return; }
         if (Math.abs(x1 - x2) < .01f) { rect(x1 - t / 2, Math.min(y1, y2) - t / 2, t, Math.abs(y2 - y1) + t, argb); return; }

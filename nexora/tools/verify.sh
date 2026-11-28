@@ -10,3 +10,4 @@ javac -nowarn -encoding UTF-8 -d "$OUT" -cp "$OUT:$GSON" $(find core/src/test/ja
 java -cp "$OUT:$GSON" dev.nexora.CoreTest
 java -Djava.awt.headless=true -cp "$OUT:$GSON" Preview
 python3 -I tools/check_gson.py "$OUT/dev/nexora/core"
+python3 -I tools/check_assets.py platforms/fabric-1.21.11/src/main/resources

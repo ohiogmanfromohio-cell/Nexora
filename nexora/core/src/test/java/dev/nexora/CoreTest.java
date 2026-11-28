@@ -42,6 +42,8 @@ public final class CoreTest {
         public boolean pressed(Input i) { return down.contains(i); }
         public boolean isOnline(String n) { return false; } public void clickSound(float v) { clicks++; } public void copy(String t) { }
         boolean blur = true; public boolean supportsBlur() { return blur; }
+        float light = 1; public float ambient() { return light; }
+        boolean cooldown = true; public boolean hasAttackCooldown() { return cooldown; } public float attackCooldown() { return -1; }
     }
 
     static Rec frame(NexoraScreen ui) {
@@ -97,11 +99,11 @@ public final class CoreTest {
 
         // Profiles.
         check("create profile", again.config.create("pvp"));
-        again.modules.get("rain").enabled = true; again.config.flush();
+        again.modules.get("weather").enabled = true; again.config.flush();
         again.config.switchTo("default");
-        check("profiles are independent", !again.modules.get("rain").enabled);
+        check("profiles are independent", !again.modules.get("weather").enabled);
         again.config.switchTo("pvp");
-        check("profile reload", again.modules.get("rain").enabled);
+        check("profile reload", again.modules.get("weather").enabled);
         check("cannot delete active", !again.config.delete("pvp"));
         again.config.switchTo("default");
         check("delete profile", again.config.delete("pvp") && !again.config.profiles().contains("pvp"));
@@ -146,7 +148,7 @@ public final class CoreTest {
 
         check("search name", Search.find(nx.modules, "jump", 5).get(0).module().id.equals("jump_circles"));
         check("search description", Search.find(nx.modules, "haze", 5).get(0).module().id.equals("mist"));
-        check("search setting", Search.find(nx.modules, "coverage", 5).stream().anyMatch(r -> r.setting() != null && r.module().id.equals("clouds")));
+        check("search setting", Search.find(nx.modules, "render distance", 5).stream().anyMatch(r -> r.setting() != null && r.module().id.equals("fps_boost")));
         check("facing", HudRenderer.facing(0).equals("South") && HudRenderer.facing(-90).equals("East") && HudRenderer.facing(540).equals("North"));
         boolean colours = true;
         for (int rgb : new int[]{0xFF0000, 0x00FF00, 0x0000FF, 0x8B7CFF, 0xF2C94C, 0x808080}) {
@@ -193,9 +195,9 @@ public final class CoreTest {
 
         var search = frame(ui).find("Search modules and settings");
         click(ui, search.x() + 5, search.y() + 3);
-        for (char ch : "coverage".toCharArray()) ui.charTyped(ch);
-        check("search result navigates and expands", clickText(ui, "Clouds  ›  Cloud style") == false
-                && clickText(ui, "Clouds  ›  Coverage") && ui.page() == NexoraScreen.Page.WORLD && ui.isExpanded("clouds"));
+        for (char ch : "radius".toCharArray()) ui.charTyped(ch);
+        check("search result navigates and expands", clickText(ui, "Weather  ›  Radius")
+                && ui.page() == NexoraScreen.Page.WORLD && ui.isExpanded("weather"));
 
         ui.go(NexoraScreen.Page.SETTINGS);
         check("accent button", clickText(ui, "Cyan") && u.prefs.accent.value.equals("Cyan"));
@@ -257,42 +259,8 @@ public final class CoreTest {
         Rec none2 = new Rec(); hud.render(none2, 760, 460, 1, 7000);
         check("disabled hud draws nothing", none2.rects == 0 && none2.texts.isEmpty());
 
-        // World effects.
-        Nexora w = new Nexora(fake, Files.createTempDirectory("nexora-fx"), log::add);
-        WorldEffects fx = new WorldEffects(w);
-        int[] n = {0};
-        ParticleSink sink = (a, b, c, e, g, h, rgb, s) -> n[0]++;
-        var self = new WorldEffects.Self(); self.onGround = true; self.holdingSword = true;
-        for (int i = 0; i < 20; i++) fx.tick(self, sink);
-        fx.hit(0, 0, 0, sink); fx.eliminated(0, 0, 0, sink);
-        check("disabled effects spawn nothing", n[0] == 0);
-        for (String style : List.of("Ring", "Double", "Ripple", "Arcs")) {
-            w.modules.get("jump_circles").enabled = true;
-            ((Setting.Choice) w.modules.get("jump_circles").setting("style")).value = style;
-            n[0] = 0; self.onGround = false; self.vy = 0.42; fx.tick(self, sink);
-            check("jump circle " + style, n[0] > 0);
-            self.vy = 0; for (int i = 0; i < 40; i++) fx.tick(self, sink);
-            n[0] = 0; fx.tick(self, sink);
-            check("jump circle ends " + style, n[0] == 0);
-            self.onGround = true; fx.tick(self, sink);
-            for (int i = 0; i < 40; i++) fx.tick(self, sink);
-        }
-        w.modules.get("jump_circles").enabled = false;
-        for (String id : List.of("motion_trail", "glow", "blade", "drift", "clouds", "rain")) {
-            w.modules.get(id).enabled = true;
-            n[0] = 0;
-            for (int i = 0; i < 40; i++) { self.x += 0.2; self.swinging = i % 10 < 4; fx.tick(self, sink); }
-            check("effect emits " + id, n[0] > 0);
-            w.modules.get(id).enabled = false;
-        }
-        for (Module m : w.modules.all()) m.enabled = true;
-        int max = 0;
-        for (int i = 0; i < 80; i++) { n[0] = 0; self.swinging = i % 2 == 0; fx.tick(self, sink); max = Math.max(max, n[0]); }
-        check("particle budget", max <= 400);
-        n[0] = 0; fx.hit(0, 0, 0, sink); check("hit effect", n[0] > 0);
-        n[0] = 0; fx.eliminated(0, 0, 0, sink); check("kill effect", n[0] > 0);
-        Rec sc = new Rec(); var se = new ScreenEffects(w); se.hit(100); se.render(sc, 760, 460, 0.1f, 110);
-        check("screen effects draw", sc.rects > 0);
+        FeatureTest.run(fake, ui, u);
+
         EliminationTracker et = new EliminationTracker();
         check("unhit death ignored", !et.confirm(1, true, 5));
         et.hit(1, 10);

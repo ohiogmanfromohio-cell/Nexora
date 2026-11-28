@@ -20,6 +20,12 @@ public interface Platform {
     boolean sprinting();
     boolean sneaking();
     boolean pressed(Input input);
+    /** Brightness around the player, 0 (dark) to 1 (daylight). */
+    float ambient();
+    /** Whether this version has the 1.9+ attack cooldown. */
+    boolean hasAttackCooldown();
+    /** Charge from 0 to 1 when the game would show it under the crosshair, otherwise -1. */
+    float attackCooldown();
     /** True if the name is in the current server's player list. */
     boolean isOnline(String playerName);
     void clickSound(float volume);
