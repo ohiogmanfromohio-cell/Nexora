@@ -1,0 +1,172 @@
+package dev.nexora.fabric;
+
+import dev.nexora.core.Nexora;
+import dev.nexora.core.fx.EliminationTracker;
+import dev.nexora.core.fx.ParticleSink;
+import dev.nexora.core.fx.ScreenEffects;
+import dev.nexora.core.fx.WorldEffects;
+import dev.nexora.core.gui.NexoraScreen;
+import dev.nexora.core.hud.HudEditor;
+import dev.nexora.core.hud.HudRenderer;
+import java.time.LocalDate;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.particle.DustParticleEffect;
+import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Entry point: wires Fabric events to the Minecraft-independent core. */
+public final class NexoraClient implements ClientModInitializer {
+    private static final Logger LOG = LoggerFactory.getLogger("NEXORA");
+
+    private Nexora nx;
+    private McCanvas canvas;
+    private HudRenderer hud;
+    private ScreenEffects screenFx;
+    private WorldEffects worldFx;
+    private NexoraScreen mainUi;
+    private HudEditor editorUi;
+    private NexoraMcScreen mainScreen, editorScreen;
+    private final EliminationTracker eliminations = new EliminationTracker();
+    private final WorldEffects.Self self = new WorldEffects.Self();
+    private final InputHooks input = new InputHooks();
+    private Object world;
+    private long ticks, lastHudFrame = System.nanoTime();
+
+    @Override public void onInitializeClient() {
+        ClientLifecycleEvents.CLIENT_STARTED.register(this::start);
+        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> { if (nx != null) nx.config.flush(); });
+        HudElementRegistry.addLast(Identifier.of("nexora", "hud"), (context, tickCounter) -> renderHud(context));
+        AttackEntityCallback.EVENT.register((player, w, hand, entity, hitResult) -> {
+            MinecraftClient mc = MinecraftClient.getInstance();
+            if (nx != null && w.isClient() && player == mc.player && !player.isSpectator()) onAttack(entity);
+            return ActionResult.PASS; // observe only
+        });
+    }
+
+    private void start(MinecraftClient mc) {
+        nx = new Nexora(new McPlatform(input), FabricLoader.getInstance().getConfigDir().resolve("nexora"), LOG::warn);
+        canvas = new McCanvas();
+        hud = new HudRenderer(nx);
+        screenFx = new ScreenEffects(nx);
+        worldFx = new WorldEffects(nx);
+        mainUi = new NexoraScreen(nx, hud, this::openEditor);
+        editorUi = new HudEditor(nx, hud, () -> mc.setScreen(null));
+        mainScreen = new NexoraMcScreen("NEXORA", nx, canvas, mainUi) {
+            protected float unit() { return baseUnit() * nx.prefs.scaleFactor(); }
+            protected boolean wantsKeys() { return mainUi.wantsKeys(); }
+            protected void wheel(float a) { mainUi.scroll(a); }
+            protected boolean isToggleKey(int key) { return key == nx.prefs.guiKey.key; }
+            protected void draw(float w, float h, float x, float y, float dt) { mainUi.render(canvas, w, h, x, y, dt); }
+        };
+        editorScreen = new NexoraMcScreen("NEXORA HUD Editor", nx, canvas, editorUi) {
+            protected float unit() { return baseUnit(); }
+            protected boolean wantsKeys() { return editorUi.wantsKeys(); }
+            protected void wheel(float a) { editorUi.scroll(a); }
+            protected boolean isToggleKey(int key) { return key == nx.prefs.editorKey.key; }
+            protected void draw(float w, float h, float x, float y, float dt) {
+                editorUi.render(canvas, w, h, x, y, dt, System.currentTimeMillis());
+            }
+            @Override public void renderBackground(DrawContext c, int x, int y, float d) { /* keep the world sharp while editing */ }
+        };
+        input.install(this::onKey, button ->
+                (button == 0 ? nx.leftClicks : nx.rightClicks).click(System.currentTimeMillis()));
+        LOG.info("NEXORA initialised with {} modules, profile '{}'", nx.modules.all().size(), nx.config.profile());
+    }
+
+    /** Physical pixels per UI unit, chosen from the window height. */
+    private static float baseUnit() {
+        return Math.max(1.25f, MinecraftClient.getInstance().getWindow().getFramebufferHeight() / 540f);
+    }
+
+    private void onKey(int key) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (key < 0) return;
+        if (key == nx.prefs.guiKey.key) {
+            canvas.invalidate();
+            mainUi.opened();
+            mc.setScreen(mainScreen);
+        } else if (key == nx.prefs.editorKey.key) {
+            openEditor();
+        } else {
+            nx.toggleByKey(key);
+        }
+    }
+
+    private void openEditor() {
+        canvas.invalidate();
+        MinecraftClient.getInstance().setScreen(editorScreen);
+    }
+
+    private static final ParticleSink PARTICLES = (x, y, z, vx, vy, vz, rgb, size) -> {
+        var level = MinecraftClient.getInstance().world;
+        if (level != null)
+            level.addParticleClient(new DustParticleEffect(rgb, Math.max(0.1f, Math.min(4f, size))), x, y, z, vx, vy, vz);
+    };
+
+    private void onAttack(Entity target) {
+        if (!(target instanceof LivingEntity living) || living.isDead()) return;
+        screenFx.hit(System.currentTimeMillis());
+        eliminations.hit(target.getId(), ticks);
+        worldFx.hit(target.getX(), target.getBodyY(0.6), target.getZ(), PARTICLES);
+    }
+
+    private void tick(MinecraftClient mc) {
+        if (nx == null) return;
+        ticks++;
+        long now = System.currentTimeMillis();
+        nx.config.stats.tick(System.nanoTime() / 1_000_000, LocalDate.now());
+        nx.config.autosave(now);
+        if (ticks % 1200 == 0) nx.config.save(); // keeps play statistics current
+
+        if (mc.world != world) { world = mc.world; eliminations.clear(); worldFx.clear(); }
+        var p = mc.player;
+        if (mc.world == null || p == null || mc.isPaused()) return;
+
+        for (int id : eliminations.watched(ticks)) {
+            if (mc.world.getEntityById(id) instanceof LivingEntity e && eliminations.confirm(id, e.isDead(), ticks))
+                worldFx.eliminated(e.getX(), e.getY(), e.getZ(), PARTICLES);
+        }
+
+        self.x = p.getX(); self.y = p.getY(); self.z = p.getZ();
+        self.eyeY = p.getEyeY();
+        self.vy = p.getVelocity().y;
+        self.yaw = p.getYaw();
+        self.onGround = p.isOnGround();
+        self.swinging = p.handSwinging;
+        self.holdingSword = p.getMainHandStack().isIn(ItemTags.SWORDS);
+        self.flying = p.getAbilities().flying || p.isGliding() || p.isTouchingWater() || p.hasVehicle();
+        if (!p.isSpectator() && !p.isInvisible()) worldFx.tick(self, PARTICLES);
+    }
+
+    private void renderHud(DrawContext context) {
+        long nano = System.nanoTime();
+        float dt = (nano - lastHudFrame) / 1e9f;
+        lastHudFrame = nano;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (nx == null || mc.player == null || mc.options.hudHidden || mc.getDebugHud().shouldShowDebugHud()
+                || mc.currentScreen == editorScreen) return;
+        float k = baseUnit();
+        float w = mc.getWindow().getFramebufferWidth() / k, h = mc.getWindow().getFramebufferHeight() / k;
+        long now = System.currentTimeMillis();
+        canvas.begin(context, k);
+        try {
+            screenFx.render(canvas, w, h, dt, now);
+            if (mc.currentScreen != mainScreen) hud.render(canvas, w, h, dt, now);
+        } finally {
+            canvas.end();
+        }
+    }
+}

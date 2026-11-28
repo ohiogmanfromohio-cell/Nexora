@@ -1,0 +1,12 @@
+#!/bin/sh
+# Tests the shared core. The core is compiled for Java 8 (required by Minecraft 1.8.9).
+# Needs JDK 21 and a Gson jar.
+set -e
+cd "$(dirname "$0")/.."
+GSON="${GSON_JAR:?set GSON_JAR to a gson jar}"
+OUT="$(mktemp -d)"
+javac --release 8 -Xlint:-options -encoding UTF-8 -d "$OUT" -cp "$GSON" $(find core/src/main/java -name '*.java')
+javac -nowarn -encoding UTF-8 -d "$OUT" -cp "$OUT:$GSON" $(find core/src/test/java tools/preview -name '*.java')
+java -cp "$OUT:$GSON" dev.nexora.CoreTest
+java -Djava.awt.headless=true -cp "$OUT:$GSON" Preview
+python3 -I tools/check_gson.py "$OUT/dev/nexora/core"
