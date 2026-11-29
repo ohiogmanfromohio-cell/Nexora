@@ -19,6 +19,9 @@ public final class Nexora {
         config.loadAll();
         // Settings that only make sense on some game versions are hidden elsewhere.
         modules.get("crosshair").setting("indicator").visibleWhen(platform::hasAttackCooldown);
+        // Sweep attacks and damage hearts arrived with the same 1.9 combat update.
+        for (String id : new String[]{"sweep", "sweepColor", "hearts"})
+            modules.get("sword_fx").setting(id).visibleWhen(platform::hasAttackCooldown);
     }
 
     private float light = -1;

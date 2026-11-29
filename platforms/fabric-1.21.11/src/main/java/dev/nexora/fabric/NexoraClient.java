@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.particle.v1.ParticleFactoryRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
@@ -22,6 +23,13 @@ import net.minecraft.client.world.ClientWorld;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.particle.DamageParticle;
+import net.minecraft.client.particle.ParticleFactory;
+import net.minecraft.client.particle.SpriteProvider;
+import net.minecraft.client.particle.SweepAttackParticle;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.particle.SimpleParticleType;
+import java.util.function.Function;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
@@ -55,6 +63,10 @@ public final class NexoraClient implements ClientModInitializer {
     private long ticks, lastHudFrame = System.nanoTime();
 
     @Override public void onInitializeClient() {
+        wrap(ParticleTypes.CRIT, DamageParticle.Factory::new, WorldEffects.Vanilla.CRIT);
+        wrap(ParticleTypes.ENCHANTED_HIT, DamageParticle.EnchantedHitFactory::new, WorldEffects.Vanilla.ENCHANTED_HIT);
+        wrap(ParticleTypes.DAMAGE_INDICATOR, DamageParticle.DefaultFactory::new, WorldEffects.Vanilla.DAMAGE_HEART);
+        wrap(ParticleTypes.SWEEP_ATTACK, SweepAttackParticle.Factory::new, WorldEffects.Vanilla.SWEEP);
         ClientLifecycleEvents.CLIENT_STARTED.register(this::start);
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> { if (nx != null) nx.config.flush(); });
@@ -71,6 +83,17 @@ public final class NexoraClient implements ClientModInitializer {
             MinecraftClient mc = MinecraftClient.getInstance();
             if (nx != null && w.isClient() && player == mc.player && !player.isSpectator()) onAttack(entity);
             return ActionResult.PASS; // observe only
+        });
+    }
+
+    /** Puts NEXORA in front of a vanilla particle; the original is still made whenever NEXORA declines. */
+    private void wrap(SimpleParticleType type, Function<SpriteProvider, ParticleFactory<SimpleParticleType>> vanilla,
+                      WorldEffects.Vanilla kind) {
+        ParticleFactoryRegistry.getInstance().register(type, sprites -> {
+            ParticleFactory<SimpleParticleType> original = vanilla.apply(sprites);
+            return (parameters, level, x, y, z, vx, vy, vz, random) ->
+                    worldFx != null && worldFx.replaces(kind, x, y, z) ? null
+                            : original.createParticle(parameters, level, x, y, z, vx, vy, vz, random);
         });
     }
 

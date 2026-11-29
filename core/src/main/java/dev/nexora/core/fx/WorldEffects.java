@@ -30,9 +30,12 @@ public final class WorldEffects {
         Point(double x, double y, double z) { this.x = x; this.y = y; this.z = z; }
     }
 
+    /** Minecraft's own particles that come with sword hits. */
+    public enum Vanilla { CRIT, ENCHANTED_HIT, SWEEP, DAMAGE_HEART }
+
     /** A short one-off effect: a hit, an elimination or a sword swing. */
     static final class Burst {
-        static final int HIT = 0, KILL = 1, SWING = 2;
+        static final int HIT = 0, KILL = 1, SWING = 2, CRIT = 3, ENCHANT = 4, SWEEP = 5;
         final int kind, life;
         final double x, y, z;
         final float yaw;
@@ -129,6 +132,25 @@ public final class WorldEffects {
 
     public void hit(double x, double y, double z) {
         if (on("hit_effects") != null) add(new Burst(Burst.HIT, x, y, z, 0, 10, ++seed));
+    }
+
+    /**
+     * Called when the game is about to create one of its sword particles. True means NEXORA draws
+     * its own version, so the platform must not create the original.
+     */
+    public boolean replaces(Vanilla particle, double x, double y, double z) {
+        Module m = on("sword_fx");
+        if (m == null) return false;
+        if (particle == Vanilla.DAMAGE_HEART) return m.on("hearts");
+        if (!m.on(particle == Vanilla.CRIT ? "crit" : particle == Vanilla.ENCHANTED_HIT ? "enchant" : "sweep")) return false;
+        int kind = particle == Vanilla.CRIT ? Burst.CRIT : particle == Vanilla.ENCHANTED_HIT ? Burst.ENCHANT : Burst.SWEEP;
+        // The game asks for dozens of particles per hit; together they become one effect.
+        for (Burst b : bursts) {
+            double dx = b.x - x, dy = b.y - y, dz = b.z - z;
+            if (b.kind == kind && b.age < 6 && dx * dx + dy * dy + dz * dz < 6.25) return true;
+        }
+        add(new Burst(kind, x, y, z, 0, kind == Burst.SWEEP ? 7 : 9, ++seed));
+        return true;
     }
 
     public void eliminated(double x, double y, double z) {

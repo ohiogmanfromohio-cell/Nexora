@@ -55,6 +55,7 @@ final class FeatureTest {
 
     static void run(CoreTest.Fake fake, NexoraScreen ui, Nexora uiState) throws Exception {
         bodyEffects(fake);
+        swordParticles(fake);
         world(fake);
         suppression();
         video(fake);
@@ -171,6 +172,44 @@ final class FeatureTest {
         w.modules.get("fps_boost").enabled = true;
         fx.tick(self);
         check("fps boost pauses effects", !scene.active());
+    }
+
+    private static void swordParticles(CoreTest.Fake fake) throws Exception {
+        Nexora w = new Nexora(fake, Files.createTempDirectory("nexora-sword"), s -> { });
+        WorldEffects fx = new WorldEffects(w);
+        WorldScene scene = new WorldScene(w, fx);
+        Module m = w.modules.get("sword_fx");
+        check("sword particles replaced by default", m.enabled);
+        var self = new WorldEffects.Self();
+        Map<WorldEffects.Vanilla, String> toggles = Map.of(WorldEffects.Vanilla.CRIT, "crit",
+                WorldEffects.Vanilla.ENCHANTED_HIT, "enchant", WorldEffects.Vanilla.SWEEP, "sweep",
+                WorldEffects.Vanilla.DAMAGE_HEART, "hearts");
+        for (WorldEffects.Vanilla kind : WorldEffects.Vanilla.values()) {
+            m.enabled = false;
+            check("original kept when off " + kind, !fx.replaces(kind, 1, 65, 3));
+            m.enabled = true;
+            ((Setting.Toggle) m.setting(toggles.get(kind))).value = false;
+            check("original kept when unticked " + kind, !fx.replaces(kind, 1, 65, 3) && draw(scene, 64).vertices.isEmpty());
+            ((Setting.Toggle) m.setting(toggles.get(kind))).value = true;
+            check("original suppressed " + kind, fx.replaces(kind, 1, 65, 3));
+            fx.tick(self);
+            Sink one = draw(scene, 64);
+            if (kind == WorldEffects.Vanilla.DAMAGE_HEART) check("hearts are only hidden", one.vertices.isEmpty());
+            else {
+                solidCheck("sword " + kind, one);
+                check("faces camera " + kind, facing(one));
+                // A real hit asks for many particles close together: still one effect.
+                boolean all = true;
+                for (int i = 0; i < 48; i++) all &= fx.replaces(kind, 1 + (i % 5) * 0.1, 65 + (i % 3) * 0.2, 3);
+                check("one effect per hit " + kind, all && draw(scene, 64).vertices.size() == one.vertices.size());
+                fx.replaces(kind, 9, 65, 3);
+                check("separate targets " + kind, draw(scene, 64).vertices.size() > one.vertices.size());
+            }
+            expire(fx, self);
+            check("sword effect ends " + kind, draw(scene, 64).vertices.isEmpty());
+        }
+        w.modules.get("fps_boost").enabled = true;
+        check("paused effects keep originals", !fx.replaces(WorldEffects.Vanilla.CRIT, 1, 65, 3));
     }
 
     private static void max(Nexora w, WorldEffects fx, WorldEffects.Self self, WorldScene scene) {

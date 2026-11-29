@@ -43,6 +43,19 @@ public final class Modules {
         m.add(new Setting.Choice("style", "Style", "Pillar", "Pillar", "Nova", "Coin Shower"));
         m.add(tint()); m.add(slider("size", "Size", 1.2, 0.5, 2.5, 0.1));
 
+        // On from the start, so the game's blocky hit particles are replaced without any setup.
+        m = new Module("sword_fx", "Sword Particles", "Redraws critical, enchanted and sweep particles",
+                Category.COMBAT, true);
+        all.add(m);
+        m.add(new Setting.Toggle("crit", "Critical hits", true));
+        m.add(new Setting.Tint("critColor", "Critical color", 0xFFC247));
+        m.add(new Setting.Toggle("enchant", "Enchanted hits", true));
+        m.add(new Setting.Tint("enchantColor", "Enchanted color", 0x63E6FF));
+        m.add(new Setting.Toggle("sweep", "Sweep slash", true));
+        m.add(new Setting.Tint("sweepColor", "Sweep color"));
+        m.add(new Setting.Toggle("hearts", "Hide damage hearts", true));
+        m.add(slider("size", "Size", 1, 0.5, 2, 0.1));
+
         m = module("hit_marker", "Hit Marker", "Brief crosshair flash when you attack", Category.COMBAT);
         m.add(tint()); m.add(slider("size", "Size", 7, 4, 16, 1)); m.add(slider("duration", "Duration (ms)", 220, 80, 600, 20));
 

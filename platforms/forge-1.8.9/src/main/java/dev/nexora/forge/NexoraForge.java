@@ -18,10 +18,15 @@ import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.particle.EntityCrit2FX;
+import net.minecraft.client.particle.EntityFX;
+import net.minecraft.client.particle.IParticleFactory;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemSword;
+import net.minecraft.util.EnumParticleTypes;
+import net.minecraft.world.World;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
@@ -40,7 +45,7 @@ import org.lwjgl.input.Keyboard;
  * Forge 1.8.9 entry point: wires events to the shared core. The only event ever cancelled is the
  * drawing of the vanilla crosshair, while a custom one replaces it.
  */
-@Mod(modid = "nexora", name = "NEXORA", version = "0.3.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
+@Mod(modid = "nexora", name = "NEXORA", version = "0.3.1", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public final class NexoraForge {
     private static final Logger LOG = LogManager.getLogger("NEXORA");
 
@@ -102,11 +107,24 @@ public final class NexoraForge {
                 editorUi.render(canvas, w, h, x, y, dt, System.currentTimeMillis());
             }
         };
+        wrap(EnumParticleTypes.CRIT, new EntityCrit2FX.Factory(), WorldEffects.Vanilla.CRIT);
+        wrap(EnumParticleTypes.CRIT_MAGIC, new EntityCrit2FX.MagicFactory(), WorldEffects.Vanilla.ENCHANTED_HIT);
         MinecraftForge.EVENT_BUS.register(this);
         Runtime.getRuntime().addShutdownHook(new Thread("nexora-shutdown") {
             @Override public void run() { nx.config.flush(); }
         });
         LOG.info("NEXORA initialised with " + nx.modules.all().size() + " modules, profile '" + nx.config.profile() + "'");
+    }
+
+    /** Puts NEXORA in front of a vanilla particle; the original is still made whenever NEXORA declines. */
+    private void wrap(EnumParticleTypes type, final IParticleFactory original, final WorldEffects.Vanilla kind) {
+        mc.effectRenderer.registerParticle(type.getParticleID(), new IParticleFactory() {
+            @Override public EntityFX getEntityFX(int id, World level, double x, double y, double z,
+                                                  double vx, double vy, double vz, int... extra) {
+                if (worldFx.replaces(kind, x, y, z)) return null;
+                return original.getEntityFX(id, level, x, y, z, vx, vy, vz, extra);
+            }
+        });
     }
 
     private float baseUnit() { return Math.max(1.25f, mc.displayHeight / 540f); }

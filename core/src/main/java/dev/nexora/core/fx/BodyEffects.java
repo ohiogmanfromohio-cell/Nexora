@@ -16,7 +16,7 @@ final class BodyEffects {
     private final Nexora nx;
     private final WorldEffects effects;
     private final Quads q;
-    private final Module trail, glow, blade, hit, kill;
+    private final Module trail, glow, blade, hit, kill, sword;
     private WorldView view;
     private double time;
 
@@ -24,6 +24,7 @@ final class BodyEffects {
         this.nx = nx; this.effects = effects; this.q = q;
         trail = nx.modules.get("motion_trail"); glow = nx.modules.get("glow"); blade = nx.modules.get("blade");
         hit = nx.modules.get("hit_effects"); kill = nx.modules.get("kill_effect");
+        sword = nx.modules.get("sword_fx");
     }
 
     void render(WorldView v, double seconds) {
@@ -34,7 +35,8 @@ final class BodyEffects {
             double t = clamp((b.age + v.partial) / b.life);
             if (b.kind == Burst.SWING) { if (blade.enabled && v.bodyVisible) swing(b, t); }
             else if (b.kind == Burst.HIT) { if (hit.enabled) hit(b, t); }
-            else if (kill.enabled) kill(b, t);
+            else if (b.kind == Burst.KILL) { if (kill.enabled) kill(b, t); }
+            else if (sword.enabled) sword(b, t);
         }
     }
 
@@ -176,6 +178,94 @@ final class BodyEffects {
                         color, 0, fade);
             }
         }
+    }
+
+    // ---------------------------------------------------------------- replacements for the game's sword particles
+
+    private void sword(Burst b, double t) {
+        double size = sword.num("size"), x = b.x - view.x, y = b.y - view.y, z = b.z - view.z;
+        // Axes of a flat picture at the effect that faces the camera.
+        double fx = x - view.cameraX, fy = y - view.cameraY, fz = z - view.cameraZ;
+        double flat = Math.sqrt(fx * fx + fz * fz), length = Math.sqrt(flat * flat + fy * fy);
+        if (length < 0.05) return;
+        double rx = flat < 1e-4 ? 1 : -fz / flat, rz = flat < 1e-4 ? 0 : fx / flat;
+        double ux = -rz * fy / length, uy = (rz * fx - rx * fz) / length, uz = rx * fy / length;
+        double[] axes = {x, y, z, rx, rz, ux, uy, uz};
+        double fade = (1 - t * t) * q.near(x, y, z), out = 1 - (1 - t) * (1 - t) * (1 - t);
+
+        if (b.kind == Burst.CRIT) {
+            int color = sword.color("critColor", nx.prefs.accentColor()) & 0xFFFFFF, white = mix(color, 0xFFFFFF, 0.75);
+            double turn = (hash(b.seed, 1) - 0.5) * 0.6;
+            // Two crossed cuts with sharp ends.
+            for (int i = 0; i < 2; i++) {
+                double a = turn + (i == 0 ? 0.75 : TAU / 2 - 0.75);
+                double reach = (0.35 + 0.65 * out) * size, thick = 0.075 * size * (1 - t);
+                flatStreak(axes, a, -reach, 0, 0, thick, color, 0, fade);
+                flatStreak(axes, a, 0, reach, thick, 0, color, fade, 0);
+                flatStreak(axes, a, -reach * 0.7, 0, 0, thick * 0.35, white, 0, fade);
+                flatStreak(axes, a, 0, reach * 0.7, thick * 0.35, 0, white, fade, 0);
+            }
+            q.glow(x, y, z, 0.35 * size, argb(color, fade * (1 - t) * 0.7));
+            for (int i = 0; i < 8; i++) {
+                double a = i * TAU / 8 + hash(b.seed, i + 5) * 0.5;
+                double far = (0.25 + (0.7 + 0.35 * hash(b.seed, i + 20)) * out) * size;
+                flatStreak(axes, a, far - 0.2 * size * (1 - t * 0.6), far, 0, 0.022 * size, white, 0, fade);
+            }
+        } else if (b.kind == Burst.ENCHANT) {
+            int color = sword.color("enchantColor", nx.prefs.accentColor()) & 0xFFFFFF, white = mix(color, 0xFFFFFF, 0.7);
+            // Small lightning forks that jump outwards and re-shape every tick.
+            int flicker = b.seed * 31 + b.age;
+            for (int fork = 0; fork < 6; fork++) {
+                double a = fork * TAU / 6 + hash(b.seed, fork) * 0.8;
+                double start = 0.12 * size + 0.3 * size * out;
+                double px = Math.cos(a) * start, py = Math.sin(a) * start;
+                for (int step = 1; step <= 4; step++) {
+                    double r = start + step * 0.2 * size * (0.5 + 0.5 * out);
+                    double bend = a + (step % 2 == 0 ? 1 : -1) * (0.08 + 0.2 * hash(flicker, fork * 7 + step));
+                    double nx1 = Math.cos(bend) * r, ny1 = Math.sin(bend) * r;
+                    double w0 = 1 - (step - 1) / 4.0, w1 = 1 - step / 4.0;
+                    segment(axes, px, py, nx1, ny1, 0.034 * size * w0, 0.034 * size * w1, color, fade * 0.9, fade * 0.9);
+                    segment(axes, px, py, nx1, ny1, 0.011 * size * w0, 0.011 * size * w1, white, fade, fade);
+                    px = nx1; py = ny1;
+                }
+            }
+            q.halo(x, y, z, (0.18 + 0.55 * out) * size, 0.07 * size, argb(color, fade * 0.7));
+        } else {
+            int color = sword.color("sweepColor", nx.prefs.accentColor()) & 0xFFFFFF, white = mix(color, 0xFFFFFF, 0.75);
+            // One wide crescent that sweeps from right to left.
+            double head = 1 - (1 - t) * (1 - t), tail = Math.max(0, t * 1.3 - 0.3);
+            int segments = 28;
+            for (int i = 0; i < segments; i++) {
+                double s0 = tail + (head - tail) * i / segments, s1 = tail + (head - tail) * (i + 1) / segments;
+                double[] p0 = crescent(s0, size), p1 = crescent(s1, size);
+                // Both ends of the visible part taper to a point, thickest towards the leading end.
+                double w0 = blade(i / (double) segments), w1 = blade((i + 1) / (double) segments);
+                double a0 = fade * (0.2 + 0.8 * (i / (double) segments)), a1 = fade * (0.2 + 0.8 * ((i + 1) / (double) segments));
+                segment(axes, p0[0], p0[1], p1[0], p1[1], 0.17 * size * w0, 0.17 * size * w1, color, a0 * 0.55, a1 * 0.55);
+                segment(axes, p0[0], p0[1], p1[0], p1[1], 0.035 * size * w0, 0.035 * size * w1, white, a0, a1);
+            }
+        }
+    }
+
+    private static double blade(double along) { return Math.sin(Math.PI * Math.pow(along, 1.6)); }
+
+    private static double[] crescent(double s, double size) {
+        double a = -0.25 + s * (Math.PI + 0.5);
+        return new double[]{Math.cos(a) * 1.05 * size, -Math.sin(a) * 0.58 * size + 0.25 * size};
+    }
+
+    /** A straight piece of the flat picture along one angle, between two distances from the centre. */
+    private void flatStreak(double[] axes, double angle, double from, double to, double halfFrom, double halfTo,
+                            int color, double alphaFrom, double alphaTo) {
+        double c = Math.cos(angle), s = Math.sin(angle);
+        segment(axes, c * from, s * from, c * to, s * to, halfFrom, halfTo, color, alphaFrom, alphaTo);
+    }
+
+    private void segment(double[] o, double x1, double y1, double x2, double y2, double half1, double half2,
+                         int color, double alpha1, double alpha2) {
+        q.beam(o[0] + o[3] * x1 + o[5] * y1, o[1] + o[6] * y1, o[2] + o[4] * x1 + o[7] * y1,
+                o[0] + o[3] * x2 + o[5] * y2, o[1] + o[6] * y2, o[2] + o[4] * x2 + o[7] * y2,
+                half1, half2, argb(color, alpha1), argb(color, alpha2));
     }
 
     // ---------------------------------------------------------------- hit
